@@ -11,7 +11,6 @@ use crate::serialize::SerializableToBytes;
 use crate::single::Keypair;
 
 use alloc::vec::Vec;
-use constcat;
 use digest::DynDigest;
 
 use ark_ec::Group;
@@ -58,9 +57,7 @@ impl<E: EngineBLS, H: DynDigest + Default + Clone>
 impl<E: EngineBLS, H: DynDigest + Default + Clone> ProofOfPossession<E, H, DoublePublicKey<E>>
     for BLSPoP<E>
 {
-    const POP_DOMAIN_SEPARATION_TAG: &'static [u8] =
-        constcat::concat_bytes!(BLS_CONTEXT, PROOF_OF_POSSESSION_CONTEXT,);
-    //can't constcat generic parameter trait's const :-(
+    const POP_DOMAIN_SEPARATION_TAG: &'static [u8] = b"BLS_POP_";
     //E::CURVE_NAME, E::SIG_GROUP_NAME, E::CIPHER_SUIT_DOMAIN_SEPARATION,
     // will do in runtime.
     /// verify the validity of PoP by performing the following Pairing
@@ -84,13 +81,17 @@ impl<E: EngineBLS, H: DynDigest + Default + Clone> ProofOfPossession<E, H, Doubl
         .hash_to_signature_curve::<E>();
         let public_key_hashed_to_signature_group_as_bytes =
             E::signature_point_to_byte(&public_key_hashed_to_signature_group);
-        let random_oracle_seed = [
-            public_key_hashed_to_signature_group_as_bytes,
-            public_key_as_bytes,
-            public_key_in_signature_group_as_bytes,
-            E::signature_point_to_byte(&self.0),
-        ]
-        .concat();
+        let mut random_oracle_seed = Vec::with_capacity(
+            public_key_hashed_to_signature_group_as_bytes.len()
+                + public_key_as_bytes.len()
+                + public_key_in_signature_group_as_bytes.len()
+                + E::SIGNATURE_SERIALIZED_SIZE,
+        );
+
+        random_oracle_seed.extend_from_slice(&public_key_hashed_to_signature_group_as_bytes);
+        random_oracle_seed.extend_from_slice(&public_key_as_bytes);
+        random_oracle_seed.extend_from_slice(&public_key_in_signature_group_as_bytes);
+        random_oracle_seed.extend_from_slice(&E::signature_point_to_byte(&self.0));
 
         let hasher = <DefaultFieldHasher<H> as HashToField<
             <<E as EngineBLS>::PublicKeyGroup as Group>::ScalarField,
